@@ -179,3 +179,70 @@ func TestReadStartEvent(t *testing.T) {
 		require.Error(t, readStartEvent(strings.NewReader(string(frame))))
 	})
 }
+
+func TestRESTClientPauseConnectAndWakeListener(t *testing.T) {
+	var poke startProcessRequest
+	client := testRESTClient(t, func(w http.ResponseWriter, r *http.Request) {
+		route := r.Method + " " + r.URL.Path
+		switch route {
+		case "POST /sandboxes/sbx1/pause":
+			w.WriteHeader(http.StatusNoContent)
+		case "POST /sandboxes/sbx1/connect":
+			var body map[string]any
+			assert.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+			assert.Empty(t, body)
+			_, _ = w.Write([]byte(`{"sandboxID":"sbx1","state":"running","domain":"cube.app"}`))
+		case "POST /process.Process/Start":
+			raw, err := io.ReadAll(r.Body)
+			assert.NoError(t, err)
+			assert.NoError(t, json.Unmarshal(raw[5:], &poke))
+			_, _ = w.Write(connectFrame(0, `{"event":{"start":{"pid":5}}}`))
+			_, _ = w.Write(connectFrame(0, `{"event":{"end":{"exitCode":0}}}`))
+		default:
+			t.Errorf("unexpected request %s", route)
+			w.WriteHeader(http.StatusTeapot)
+		}
+	})
+	ctx := t.Context()
+	require.NoError(t, client.PauseSandbox(ctx, "sbx1"))
+
+	target, err := client.ConnectSandbox(ctx, "sbx1")
+	require.NoError(t, err)
+	assert.Equal(t, sandboxStateRunning, target.State)
+
+	err = client.PokeWakeListener(ctx, sandbox{
+		SandboxID: "sbx1", Domain: "cube.app", EnvdAccessToken: "tok", EnvdVersion: "0.4.0",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, wakeProcessTag, poke.Tag)
+	assert.Equal(t, "/bin/sh", poke.Process.Cmd)
+	require.Len(t, poke.Process.Args, 2)
+	assert.Equal(t, "-c", poke.Process.Args[0])
+	assert.Contains(t, poke.Process.Args[1], "http://127.0.0.1:8377/")
+}
+
+func TestReadProcessExit(t *testing.T) {
+	t.Run("waits for exit", func(t *testing.T) {
+		stream := strings.NewReader(string(connectFrame(0, `{"event":{"start":{"pid":5}}}`)) +
+			string(connectFrame(0, `{"event":{"data":{"stdout":"ok"}}}`)) +
+			string(connectFrame(0, `{"event":{"end":{"exitCode":0}}}`)))
+		require.NoError(t, readProcessExit(stream))
+	})
+	t.Run("accepts snake case exit code", func(t *testing.T) {
+		stream := strings.NewReader(string(connectFrame(0, `{"event":{"end":{"exit_code":0}}}`)))
+		require.NoError(t, readProcessExit(stream))
+	})
+	t.Run("rejects non-zero exit", func(t *testing.T) {
+		stream := strings.NewReader(string(connectFrame(0, `{"event":{"end":{"exitCode":7}}}`)))
+		require.ErrorContains(t, readProcessExit(stream), "status 7")
+	})
+	t.Run("rejects early end stream", func(t *testing.T) {
+		stream := strings.NewReader(string(connectFrame(connectEndStreamFlag, `{}`)))
+		require.Error(t, readProcessExit(stream))
+	})
+	t.Run("rejects oversized frames", func(t *testing.T) {
+		frame := make([]byte, 5)
+		binary.BigEndian.PutUint32(frame[1:], maxStartFrameBytes+1)
+		require.Error(t, readProcessExit(strings.NewReader(string(frame))))
+	})
+}

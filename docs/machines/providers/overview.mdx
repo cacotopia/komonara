@@ -18,7 +18,7 @@ On Omnara's hosted service, every organization starts with a default pool on Bla
 | [Blaxel](/machines/providers/blaxel) | microVM | Dockerfile that includes Blaxel's `sandbox-api` | US, UK, Germany | Memory; CPU scales with it | Yes |
 | [boxd](/machines/providers/boxd) | microVM | Snapshot of a boxd machine | EU | Set by the snapshot or org default | Yes |
 | [CreateOS](/machines/providers/createos) | microVM | Template built from a Dockerfile | Chosen by CreateOS | Set by the shape | Yes |
-| [CubeSandbox](/machines/providers/cubesandbox) | microVM (KVM) | Template built from an OCI image | Self-hosted: your bare metal or Kubernetes cluster | CPU and memory | No |
+| [CubeSandbox](/machines/providers/cubesandbox) | microVM (KVM) | Template built from an OCI image | Self-hosted: your bare metal or Kubernetes cluster | CPU and memory | Yes |
 | [Daytona](/machines/providers/daytona) | Container | Snapshot from a registry image or Dockerfile | US, EU | Set by the snapshot | No |
 | [E2B](/machines/providers/e2b) | microVM | Template built from a Dockerfile, or one of E2B's public templates | US, EU, Asia-Pacific | Set by the template | No |
 | [Freestyle](/machines/providers/freestyle) | Full VM | Snapshot of a Freestyle VM | Chosen by Freestyle | CPU and memory | Yes |
@@ -47,7 +47,7 @@ On Omnara's hosted service, every organization starts with a default pool on Bla
 
 ## Sleep when idle
 
-On Arker, Blaxel, boxd, CreateOS, Freestyle, and Unikraft Cloud, a machine can sleep while it's idle and wake the next time an agent uses it. A sleeping machine keeps its memory, files, and running processes.
+On Arker, Blaxel, boxd, CreateOS, CubeSandbox, Freestyle, and Unikraft Cloud, a machine can sleep while it's idle and wake the next time an agent uses it. A sleeping machine keeps its memory, files, and running processes.
 
 To turn on sleep, set `sleep_after_ms` in the pool's `default_machine_provider_options` to how long a machine must be idle before it sleeps, in milliseconds (at least `30000`). A machine is idle when no command or process started by an agent is running on it.
 

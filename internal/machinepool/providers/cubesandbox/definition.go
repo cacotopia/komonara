@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/omnara-ai/omnara/internal/daemonprotocol"
 	"github.com/omnara-ai/omnara/internal/machinepool/provideroptions"
 	"github.com/omnara-ai/omnara/internal/machinepool/providers"
 	"github.com/omnara-ai/omnara/internal/storage/executionstore"
@@ -38,6 +39,7 @@ type providerConfig struct {
 type providerOptions struct {
 	Template      string `json:"template"`
 	StartupScript string `json:"startup_script,omitempty"`
+	SleepAfterMS  int    `json:"sleep_after_ms,omitempty"`
 }
 
 // Definition implements providers.Definition for a self-hosted CubeSandbox
@@ -96,6 +98,7 @@ func newProvider(raw json.RawMessage, runtimeConfig providers.RuntimeConfig) (*p
 			providers.ObserveHTTPClient(runtimeConfig.HTTPClient, runtimeConfig.HTTPRecorder, providers.CubeSandbox),
 		),
 		omnaraAPIURL: runtimeConfig.OmnaraAPIURL,
+		envdScheme:   config.EnvdScheme,
 	}, nil
 }
 
@@ -254,6 +257,11 @@ func parseProviderOptions(rawOptions map[string]json.RawMessage) (providerOption
 	}
 	if err := providers.ValidateManagedStartupScript("cubesandbox machine config", options.StartupScript); err != nil {
 		return providerOptions{}, err
+	}
+	if options.SleepAfterMS != 0 {
+		if _, err := daemonprotocol.SleepAfterDuration(options.SleepAfterMS); err != nil {
+			return providerOptions{}, fmt.Errorf("cubesandbox machine config sleep_after_ms %w", err)
+		}
 	}
 	return options, nil
 }

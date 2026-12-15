@@ -66,6 +66,17 @@ type MachineWaker interface {
 	WakeMachine(context.Context, WakeMachineInput) error
 }
 
+type SleepMachineInput struct {
+	ProviderResourceID string
+}
+
+// MachineSleeper is implemented by providers whose sandbox platform needs an
+// explicit API call to release compute when the managed daemon sleeps. The
+// call must be idempotent: an already sleeping or paused resource is success.
+type MachineSleeper interface {
+	SleepMachine(context.Context, SleepMachineInput) error
+}
+
 type MachineDeleter interface {
 	// DeleteMachine must be retry-safe and return nil when the owned resource is already absent.
 	DeleteMachine(

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -345,6 +346,20 @@ func (s strictOpenAPIServer) SleepMachineDaemonRuntime(
 	}
 	if err != nil {
 		return nil, apierror.OrgScoped(err)
+	}
+	if s.server.machinePoolManager != nil {
+		if sleepErr := s.server.machinePoolManager.SleepMachine(ctx, scope.OrgID, scope.MachineID); sleepErr != nil {
+			logger := s.server.log
+			if logger == nil {
+				logger = slog.Default()
+			}
+			logger.Warn(
+				"machine provider sleep failed",
+				"org_id", scope.OrgID,
+				"machine_id", scope.MachineID,
+				"error", sleepErr,
+			)
+		}
 	}
 	logent.DaemonRuntime(ctx, record)
 	response, err := daemonRuntimeResponse(record)

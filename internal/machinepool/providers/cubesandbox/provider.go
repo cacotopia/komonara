@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/google/uuid"
@@ -18,6 +19,9 @@ import (
 
 const (
 	provisioningTimeout  = time.Minute
+	wakeTimeout          = time.Minute
+	sleepTimeout         = time.Minute
+	defaultPollDelay     = 500 * time.Millisecond
 	createTimeoutSeconds = 300
 	maxTimeoutSeconds    = 30 * 24 * 60 * 60
 	daemonProcessTag     = "omnara-daemon"
@@ -29,6 +33,8 @@ const (
 type provider struct {
 	api             apiClient
 	omnaraAPIURL    string
+	envdScheme      string
+	pollDelay       time.Duration
 	createAttempted bool
 }
 
@@ -109,6 +115,12 @@ func (p *provider) ProvisionMachine(
 		return result, err
 	}
 	env[providers.ManagedBootstrapScriptEnvVar] = providers.ManagedBootScriptPayload()
+	var lifecycle *sandboxLifecycle
+	if options.SleepAfterMS > 0 {
+		env[daemonprotocol.SleepAfterEnvVar] = strconv.Itoa(options.SleepAfterMS)
+		env[daemonprotocol.WakeListenAddrEnvVar] = ":" + strconv.Itoa(daemonprotocol.WakeListenerPort)
+		lifecycle = &sandboxLifecycle{OnTimeout: "pause", AutoResume: true}
+	}
 
 	if firstAttempt && !p.createAttempted {
 		p.createAttempted = true
@@ -119,6 +131,7 @@ func (p *provider) ProvisionMachine(
 			MemoryMB:   *machineProvisioning.MemoryMB,
 			Metadata:   metadata,
 			Network:    p.sandboxNetwork(host, machineToken),
+			Lifecycle:  lifecycle,
 		})
 		if err != nil {
 			status := apiStatusCode(err)
@@ -173,6 +186,9 @@ func (p *provider) ProvisionMachine(
 	}
 	if err := p.api.ExtendTimeout(ctx, target.SandboxID, maxTimeoutSeconds); err != nil {
 		return result, err
+	}
+	if options.SleepAfterMS > 0 {
+		result.SandboxURL = p.wakeURL(target)
 	}
 	return result, p.startDaemonUnlessRunning(ctx, target, env)
 }
@@ -269,6 +285,178 @@ func (p *provider) DeleteMachine(
 func (p *provider) CheckConnection(ctx context.Context, _ executionstore.MachineProvisioningConfig) error {
 	_, err := p.api.FindSandboxes(ctx, nil)
 	return err
+}
+
+func (p *provider) wakeURL(target sandbox) string {
+	scheme := p.envdScheme
+	if scheme == "" {
+		scheme = defaultEnvdScheme
+	}
+	return scheme + "://" + strconv.Itoa(daemonprotocol.WakeListenerPort) + "-" +
+		target.SandboxID + "." + target.Domain + "/"
+}
+
+// SleepMachine pauses the CubeSandbox sandbox so it releases CPU and memory
+// while keeping the VM snapshot and the daemon's wake listener intact.
+func (p *provider) SleepMachine(ctx context.Context, input providers.SleepMachineInput) error {
+	if input.ProviderResourceID == "" {
+		return errors.New("cubesandbox sleep requires a provider resource id")
+	}
+	sleepCtx, cancel := context.WithTimeout(ctx, sleepTimeout)
+	defer cancel()
+	for {
+		current, found, err := p.api.GetSandbox(sleepCtx, input.ProviderResourceID)
+		if err != nil {
+			if transientAPIError(err) {
+				if waitErr := p.waitPoll(sleepCtx, err); waitErr != nil {
+					return fmt.Errorf(
+						"sleep cubesandbox sandbox %q: %w",
+						input.ProviderResourceID,
+						errors.Join(err, waitErr),
+					)
+				}
+				continue
+			}
+			return fmt.Errorf("get cubesandbox sandbox %q to sleep: %w", input.ProviderResourceID, err)
+		}
+		if !found {
+			return fmt.Errorf("cubesandbox sandbox %q was not found", input.ProviderResourceID)
+		}
+		switch current.State {
+		case sandboxStatePaused:
+			return nil
+		case sandboxStatePausing:
+			if waitErr := p.waitPoll(sleepCtx, nil); waitErr != nil {
+				return fmt.Errorf("wait for cubesandbox sandbox %q to pause: %w", input.ProviderResourceID, waitErr)
+			}
+		case sandboxStateRunning:
+			err = p.api.PauseSandbox(sleepCtx, input.ProviderResourceID)
+			if err == nil {
+				return nil
+			}
+			if isNotFound(err) {
+				return fmt.Errorf("cubesandbox sandbox %q was not found", input.ProviderResourceID)
+			}
+			if apiStatusCode(err) == http.StatusConflict || transientAPIError(err) {
+				if waitErr := p.waitPoll(sleepCtx, err); waitErr != nil {
+					return fmt.Errorf(
+						"pause cubesandbox sandbox %q: %w",
+						input.ProviderResourceID,
+						errors.Join(err, waitErr),
+					)
+				}
+				continue
+			}
+			return fmt.Errorf("pause cubesandbox sandbox %q: %w", input.ProviderResourceID, err)
+		default:
+			return fmt.Errorf(
+				"cubesandbox sandbox %q cannot sleep from state %q",
+				input.ProviderResourceID,
+				current.State,
+			)
+		}
+	}
+}
+
+// WakeMachine resumes a paused CubeSandbox sandbox and pokes the daemon's
+// wake listener over envd. Both steps are idempotent across retries.
+func (p *provider) WakeMachine(ctx context.Context, input providers.WakeMachineInput) error {
+	if input.ProviderResourceID == "" {
+		return errors.New("cubesandbox wake requires a provider resource id")
+	}
+	wakeCtx, cancel := context.WithTimeout(ctx, wakeTimeout)
+	defer cancel()
+	for {
+		current, found, err := p.api.GetSandbox(wakeCtx, input.ProviderResourceID)
+		if err != nil {
+			if transientAPIError(err) {
+				if waitErr := p.waitPoll(wakeCtx, err); waitErr != nil {
+					return fmt.Errorf(
+						"wake cubesandbox sandbox %q: %w",
+						input.ProviderResourceID,
+						errors.Join(err, waitErr),
+					)
+				}
+				continue
+			}
+			return fmt.Errorf("get cubesandbox sandbox %q to wake: %w", input.ProviderResourceID, err)
+		}
+		if !found {
+			return fmt.Errorf("cubesandbox sandbox %q was not found", input.ProviderResourceID)
+		}
+		switch current.State {
+		case sandboxStateRunning:
+			if err := p.api.PokeWakeListener(wakeCtx, current); err != nil {
+				if waitErr := p.waitPoll(wakeCtx, err); waitErr != nil {
+					return fmt.Errorf(
+						"wake cubesandbox sandbox %q: %w",
+						input.ProviderResourceID,
+						errors.Join(err, waitErr),
+					)
+				}
+				continue
+			}
+			return nil
+		case sandboxStatePaused:
+			_, err := p.api.ConnectSandbox(wakeCtx, input.ProviderResourceID)
+			if err == nil {
+				continue
+			}
+			if isNotFound(err) {
+				return fmt.Errorf("cubesandbox sandbox %q was not found", input.ProviderResourceID)
+			}
+			if apiStatusCode(err) == http.StatusConflict || transientAPIError(err) {
+				if waitErr := p.waitPoll(wakeCtx, err); waitErr != nil {
+					return fmt.Errorf(
+						"resume cubesandbox sandbox %q: %w",
+						input.ProviderResourceID,
+						errors.Join(err, waitErr),
+					)
+				}
+				continue
+			}
+			return fmt.Errorf("resume cubesandbox sandbox %q: %w", input.ProviderResourceID, err)
+		case sandboxStatePausing:
+			if waitErr := p.waitPoll(wakeCtx, nil); waitErr != nil {
+				return fmt.Errorf("wait for cubesandbox sandbox %q before waking: %w",
+					input.ProviderResourceID, waitErr)
+			}
+		default:
+			return fmt.Errorf(
+				"cubesandbox sandbox %q cannot wake from state %q",
+				input.ProviderResourceID,
+				current.State,
+			)
+		}
+	}
+}
+
+var (
+	_ providers.MachineWaker   = (*provider)(nil)
+	_ providers.MachineSleeper = (*provider)(nil)
+)
+
+func wakePokeCommand() string {
+	return "curl -q --noproxy '*' -fsS -o /dev/null --max-time 3 http://127.0.0.1:" +
+		strconv.Itoa(daemonprotocol.WakeListenerPort) + "/"
+}
+
+func (p *provider) waitPoll(ctx context.Context, err error) error {
+	delay := p.pollDelay
+	if delay <= 0 {
+		delay = defaultPollDelay
+	}
+	if retryAfter, ok := providers.RetryAfter(err); ok {
+		delay = max(delay, retryAfter)
+	}
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
 }
 
 func ownershipMetadata(installationID, machineID uuid.UUID) (map[string]string, error) {

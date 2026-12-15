@@ -12,6 +12,7 @@ icon: "/logo/providers/cubesandbox.svg"
 - **Millisecond cold starts.** Sandboxes fork from a template snapshot with copy-on-write memory, so new machines are ready in tens of milliseconds without booting a kernel.
 - **E2B-compatible wire protocol.** CubeSandbox implements the E2B sandbox and envd APIs, including metadata ownership tags and per-sandbox network rules. Omnara drives it the same way it drives E2B, but points at your endpoint instead of a SaaS domain.
 - **Templates built from OCI images.** Build a template from any Docker image, including your tools and dependencies, and create sandboxes from it with per-pool CPU and memory sizing.
+- **Sleep when idle.** With `sleep_after_ms` on, Omnara pauses an idle sandbox once the daemon reports sleep, keeping its memory and files in place, and resumes it when an agent uses the machine again.
 
 ## Prerequisites
 
@@ -48,7 +49,7 @@ Two deployment details matter for Omnara:
   <Step title="Create the pool">
     On the **Machines** page, click **New pool** and choose **CubeSandbox**. Enter the credential secret, the Cube API URL, the template, per-machine CPU and memory, and the capacity limits. Sizing is set on the pool rather than read from the template, so the defaults and maximums are always required and must stay within the template's bounds.
 
-    To use the API instead, call [Create a pool](/machines/pools#create-a-pool) with the fields under [API fields](#api-fields).
+    To use the API instead, call [Create a pool](/machines/pools#create-a-pool) with the fields under [API fields](#api-fields). The dashboard can't turn on sleep yet, so set `sleep_after_ms` through the API.
   </Step>
 </Steps>
 
@@ -67,7 +68,8 @@ When you create a pool through the API, send these fields in the [Create a pool]
     "allowed_templates": ["tpl-omnara", "tpl-debian"] // optional; ["*"] allows any template
   },
   "default_machine_provider_options": {
-    "template": "tpl-omnara"
+    "template": "tpl-omnara",
+    "sleep_after_ms": 300000 // optional
   },
   "default_machine_cpu": 2,
   "default_machine_memory_mb": 4096,
@@ -82,10 +84,11 @@ When you create a pool through the API, send these fields in the [Create a pool]
 - `api_base_url` (required) is the absolute URL of the Cube API Server, such as `http://127.0.0.1:3000` or `https://cube-api.example.com`. It must not contain credentials, a query, or a fragment. Private and loopback addresses are allowed once listed in `OMNARA_PRIVATE_ENDPOINT_CIDRS`.
 - `envd_scheme` (optional) selects how Omnara reaches the envd data plane through CubeProxy. Use `http` for plaintext local deployments; omit it for HTTPS, the default.
 - `template` (required) is a CubeSandbox template ID or alias of lowercase letters, numbers, hyphens, or underscores. CPU is sent to CubeSandbox in millicores and memory in MiB, converted from the pool's values.
+- `sleep_after_ms` turns on [sleep](/machines/providers/overview#sleep-when-idle). Omnara pauses the sandbox through CubeSandbox's pause API when the daemon reports sleep, and resumes it and wakes the daemon when an agent uses the machine again. Omit it to keep machines awake.
 - Optional: `startup_script` in `default_machine_provider_options` runs on each new machine before the daemon starts, and `allowed_templates` in `provider_config` is an [allowlist](/machines/providers/overview#allowlists).
 
 ## How machines are managed
 
 Omnara tags every sandbox it creates with ownership metadata (`omnara-installation` and `omnara-machine`), so a retried provisioning call finds the existing sandbox instead of creating a duplicate. The machine token is injected through CubeSandbox's E2B-compatible network rules as an HTTPS request header for the Omnara API, and never written into the sandbox environment. After the sandbox is running, Omnara starts its managed daemon over the envd process API; if the deployment does not expose the process-list RPC, a lock guard inside the launcher keeps a retried start from spawning a second daemon.
 
-Runtime protection is supported: Omnara observes each sandbox's `running`, `paused`, and `pausing` states and can delete a sandbox whose daemon has gone inactive. Pool machines do not support `sleep_after_ms` yet, even though CubeSandbox itself has pause and resume APIs.
+Runtime protection is supported: Omnara observes each sandbox's `running`, `paused`, and `pausing` states and can delete a sandbox whose daemon has gone inactive. With `sleep_after_ms` set, a paused sandbox is expected and kept while its daemon is asleep; Omnara resumes it and pokes the daemon's wake listener when the machine is woken.

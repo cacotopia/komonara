@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/omnara-ai/omnara/internal/storage/executionstore"
 	"github.com/stretchr/testify/require"
@@ -15,16 +16,24 @@ type fakeAPI struct {
 	templates   map[string]templateDetail
 	templateErr error
 
-	sandboxes map[string]sandbox
-	creates   []createSandboxRequest
-	createErr error
-	hide      bool
-	findErr   error
+	sandboxes  map[string]sandbox
+	creates    []createSandboxRequest
+	createErr  error
+	hide       bool
+	findErr    error
+	getErrs    []error
+	getResults []sandbox
 
-	extended []string
-	starts   []startProcessRequest
-	startErr error
-	tags     map[string][]string
+	extended   []string
+	paused     []string
+	pauseErr   []error
+	connects   []string
+	connectErr []error
+	pokes      []string
+	pokeErr    []error
+	starts     []startProcessRequest
+	startErr   error
+	tags       map[string][]string
 	// listErr forces ListProcesses to return this error; nil means honor tags.
 	listErr error
 	// listUnsupported makes ListProcesses behave like deployments without the
@@ -87,6 +96,18 @@ func (f *fakeAPI) FindSandboxes(_ context.Context, metadata map[string]string) (
 }
 
 func (f *fakeAPI) GetSandbox(_ context.Context, id string) (sandbox, bool, error) {
+	if len(f.getErrs) > 0 {
+		err := f.getErrs[0]
+		f.getErrs = f.getErrs[1:]
+		if err != nil {
+			return sandbox{}, false, err
+		}
+	}
+	if len(f.getResults) > 0 {
+		current := f.getResults[0]
+		f.getResults = f.getResults[1:]
+		return current, true, nil
+	}
 	current, found := f.sandboxes[id]
 	return current, found, nil
 }
@@ -99,6 +120,50 @@ func (f *fakeAPI) DeleteSandbox(_ context.Context, id string) error {
 
 func (f *fakeAPI) ExtendTimeout(_ context.Context, id string, _ int) error {
 	f.extended = append(f.extended, id)
+	return nil
+}
+
+func (f *fakeAPI) PauseSandbox(_ context.Context, id string) error {
+	f.paused = append(f.paused, id)
+	if len(f.pauseErr) > 0 {
+		err := f.pauseErr[0]
+		f.pauseErr = f.pauseErr[1:]
+		if err != nil {
+			return err
+		}
+	}
+	current, found := f.sandboxes[id]
+	if found {
+		current.State = sandboxStatePaused
+		f.sandboxes[id] = current
+	}
+	return nil
+}
+
+func (f *fakeAPI) ConnectSandbox(_ context.Context, id string) (sandbox, error) {
+	f.connects = append(f.connects, id)
+	if len(f.connectErr) > 0 {
+		err := f.connectErr[0]
+		f.connectErr = f.connectErr[1:]
+		if err != nil {
+			return sandbox{}, err
+		}
+	}
+	current, found := f.sandboxes[id]
+	if found && current.State == sandboxStatePaused {
+		current.State = sandboxStateRunning
+		f.sandboxes[id] = current
+	}
+	return current, nil
+}
+
+func (f *fakeAPI) PokeWakeListener(_ context.Context, target sandbox) error {
+	f.pokes = append(f.pokes, target.SandboxID)
+	if len(f.pokeErr) > 0 {
+		err := f.pokeErr[0]
+		f.pokeErr = f.pokeErr[1:]
+		return err
+	}
 	return nil
 }
 
@@ -127,7 +192,12 @@ func (f *fakeAPI) StartProcess(_ context.Context, target sandbox, request startP
 }
 
 func testProvider(api apiClient) *provider {
-	return &provider{api: api, omnaraAPIURL: "https://api.omnara.test/v1"}
+	return &provider{
+		api:          api,
+		omnaraAPIURL: "https://api.omnara.test/v1",
+		envdScheme:   defaultEnvdScheme,
+		pollDelay:    time.Millisecond,
+	}
 }
 
 func testFakeAPI() *fakeAPI {

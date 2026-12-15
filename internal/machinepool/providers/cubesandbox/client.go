@@ -23,6 +23,8 @@ const (
 	sandboxStateRunning  = "running"
 	sandboxStatePaused   = "paused"
 	sandboxStatePausing  = "pausing"
+	sandboxStateUnknown  = "unknown"
+	wakeProcessTag       = "omnara-wake"
 )
 
 // ErrProcessListUnsupported reports that the deployment's envd does not expose
@@ -38,8 +40,11 @@ type apiClient interface {
 	GetSandbox(ctx context.Context, id string) (sandbox, bool, error)
 	DeleteSandbox(ctx context.Context, id string) error
 	ExtendTimeout(ctx context.Context, id string, seconds int) error
+	PauseSandbox(ctx context.Context, id string) error
+	ConnectSandbox(ctx context.Context, id string) (sandbox, error)
 	ListProcesses(context.Context, sandbox) ([]process, error)
 	StartProcess(context.Context, sandbox, startProcessRequest) error
+	PokeWakeListener(context.Context, sandbox) error
 }
 
 type templateDetail struct {
@@ -65,6 +70,15 @@ type createSandboxRequest struct {
 	MemoryMB   int               `json:"memory,omitempty"`
 	Metadata   map[string]string `json:"metadata"`
 	Network    networkConfig     `json:"network"`
+	Lifecycle  *sandboxLifecycle `json:"lifecycle,omitempty"`
+}
+
+// sandboxLifecycle asks CubeSandbox to pause instead of destroying an idle
+// sandbox. Omnara still pauses explicitly when the daemon reports sleep, so
+// the idle timeout only acts as a long-stop safeguard.
+type sandboxLifecycle struct {
+	OnTimeout  string `json:"onTimeout"`
+	AutoResume bool   `json:"autoResume"`
 }
 
 // networkConfig keeps the E2B wire shape. CubeSandbox's API normalizes the
@@ -164,6 +178,30 @@ func (c *restClient) ExtendTimeout(ctx context.Context, id string, seconds int) 
 	)
 }
 
+func (c *restClient) PauseSandbox(ctx context.Context, id string) error {
+	return c.do(
+		ctx,
+		http.MethodPost,
+		c.apiURL("/sandboxes/"+url.PathEscape(id)+"/pause"),
+		c.apiKey(),
+		nil,
+		nil,
+	)
+}
+
+func (c *restClient) ConnectSandbox(ctx context.Context, id string) (sandbox, error) {
+	var out sandbox
+	err := c.do(
+		ctx,
+		http.MethodPost,
+		c.apiURL("/sandboxes/"+url.PathEscape(id)+"/connect"),
+		c.apiKey(),
+		map[string]any{},
+		&out,
+	)
+	return out, err
+}
+
 func (c *restClient) ListProcesses(ctx context.Context, target sandbox) ([]process, error) {
 	var out struct {
 		Processes []process `json:"processes"`
@@ -183,9 +221,35 @@ func (c *restClient) ListProcesses(ctx context.Context, target sandbox) ([]proce
 }
 
 func (c *restClient) StartProcess(ctx context.Context, target sandbox, input startProcessRequest) error {
+	response, err := c.startProcess(ctx, target, input)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = response.Body.Close() }()
+	return readStartEvent(response.Body)
+}
+
+func (c *restClient) PokeWakeListener(ctx context.Context, target sandbox) error {
+	response, err := c.startProcess(ctx, target, startProcessRequest{
+		Process: processConfig{Cmd: "/bin/sh", Args: []string{"-c", wakePokeCommand()}},
+		Tag:     wakeProcessTag,
+		Stdin:   false,
+	})
+	if err != nil {
+		return err
+	}
+	defer func() { _ = response.Body.Close() }()
+	return readProcessExit(response.Body)
+}
+
+func (c *restClient) startProcess(
+	ctx context.Context,
+	target sandbox,
+	input startProcessRequest,
+) (*http.Response, error) {
 	message, err := json.Marshal(input)
 	if err != nil {
-		return fmt.Errorf("encode cubesandbox process start: %w", err)
+		return nil, fmt.Errorf("encode cubesandbox process start: %w", err)
 	}
 	var header [5]byte
 	binary.BigEndian.PutUint32(header[1:], uint32(len(message)))
@@ -196,7 +260,7 @@ func (c *restClient) StartProcess(ctx context.Context, target sandbox, input sta
 		bytes.NewReader(append(header[:], message...)),
 	)
 	if err != nil {
-		return fmt.Errorf("build cubesandbox process start: %w", err)
+		return nil, fmt.Errorf("build cubesandbox process start: %w", err)
 	}
 	request.Header.Set("Content-Type", "application/connect+json")
 	for key, value := range envdHeaders(target) {
@@ -207,16 +271,61 @@ func (c *restClient) StartProcess(ctx context.Context, target sandbox, input sta
 	}
 	response, err := c.httpClient.Do(request)
 	if err != nil {
-		return fmt.Errorf("cubesandbox process start failed: %w", err)
+		return nil, fmt.Errorf("cubesandbox process start failed: %w", err)
 	}
-	defer func() { _ = response.Body.Close() }()
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return providers.WithResponse(
+		_ = response.Body.Close()
+		return nil, providers.WithResponse(
 			apiError{StatusCode: response.StatusCode},
 			providers.HTTPResponse{StatusCode: response.StatusCode, Header: response.Header},
 		)
 	}
-	return readStartEvent(response.Body)
+	return response, nil
+}
+
+func readProcessExit(stream io.Reader) error {
+	for {
+		var header [5]byte
+		if _, err := io.ReadFull(stream, header[:]); err != nil {
+			return fmt.Errorf("cubesandbox process stream ended before its exit event: %w", err)
+		}
+		length := binary.BigEndian.Uint32(header[1:])
+		if length > maxStartFrameBytes {
+			return fmt.Errorf("cubesandbox process frame of %d bytes exceeds %d", length, maxStartFrameBytes)
+		}
+		payload := make([]byte, length)
+		if _, err := io.ReadFull(stream, payload); err != nil {
+			return fmt.Errorf("cubesandbox process frame is truncated: %w", err)
+		}
+		if header[0]&connectEndStreamFlag != 0 {
+			return errors.New("cubesandbox process stream ended before its exit event")
+		}
+		var frame struct {
+			Event struct {
+				End *struct {
+					ExitCode      *int32 `json:"exitCode"`
+					ExitCodeSnake *int32 `json:"exit_code"`
+				} `json:"end"`
+			} `json:"event"`
+		}
+		if err := json.Unmarshal(payload, &frame); err != nil {
+			return fmt.Errorf("decode cubesandbox process frame: %w", err)
+		}
+		if frame.Event.End == nil {
+			continue
+		}
+		code := int32(0)
+		switch {
+		case frame.Event.End.ExitCode != nil:
+			code = *frame.Event.End.ExitCode
+		case frame.Event.End.ExitCodeSnake != nil:
+			code = *frame.Event.End.ExitCodeSnake
+		}
+		if code != 0 {
+			return fmt.Errorf("cubesandbox process exited with status %d", code)
+		}
+		return nil
+	}
 }
 
 func readStartEvent(stream io.Reader) error {
