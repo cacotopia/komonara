@@ -173,6 +173,7 @@
                   "machines/providers/blaxel",
                   "machines/providers/boxd",
                   "machines/providers/createos",
+                  "machines/providers/cubesandbox",
                   "machines/providers/daytona",
                   "machines/providers/e2b",
                   "machines/providers/freestyle",

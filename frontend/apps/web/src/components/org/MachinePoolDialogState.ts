@@ -190,6 +190,7 @@ export function machinePoolCreateRequest(values: MachinePoolFormValues): CreateM
   switch (values.provider) {
     case 'agent37':
     case 'arker':
+    case 'cubesandbox':
     case 'docker':
     case 'freestyle':
     case 'modal':
@@ -358,6 +359,7 @@ export function machinePoolUpdateRequest(
   switch (values.provider) {
     case 'agent37':
     case 'arker':
+    case 'cubesandbox':
     case 'docker':
     case 'freestyle':
     case 'modal':
@@ -452,6 +454,7 @@ function clusterMachinePoolUpdateRequest(
   switch (values.provider) {
     case 'agent37':
     case 'arker':
+    case 'cubesandbox':
     case 'docker':
     case 'freestyle':
     case 'modal':

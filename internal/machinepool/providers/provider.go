@@ -17,20 +17,21 @@ import (
 )
 
 const (
-	Agent37    = "agent37"
-	Arker      = "arker"
-	Blaxel     = "blaxel"
-	Boxd       = "boxd"
-	CreateOS   = "createos"
-	Daytona    = "daytona"
-	Docker     = "docker"
-	E2B        = "e2b"
-	Freestyle  = "freestyle"
-	Modal      = "modal"
-	Novita     = "novita"
-	Superserve = "superserve"
-	Tenki      = "tenki"
-	Unikraft   = "unikraft"
+	Agent37     = "agent37"
+	Arker       = "arker"
+	Blaxel      = "blaxel"
+	Boxd        = "boxd"
+	CreateOS    = "createos"
+	CubeSandbox = "cubesandbox"
+	Daytona     = "daytona"
+	Docker      = "docker"
+	E2B         = "e2b"
+	Freestyle   = "freestyle"
+	Modal       = "modal"
+	Novita      = "novita"
+	Superserve  = "superserve"
+	Tenki       = "tenki"
+	Unikraft    = "unikraft"
 )
 
 type RuntimeConfig struct {

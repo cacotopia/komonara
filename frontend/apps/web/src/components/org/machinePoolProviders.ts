@@ -321,6 +321,39 @@ const agent37: MachinePoolProviderDefinition = {
   },
 }
 
+const cubesandbox: MachinePoolProviderDefinition = {
+  label: 'CubeSandbox',
+  resource: {
+    key: 'template',
+    label: 'Template',
+    placeholder: 'tpl-ubuntu',
+    description:
+      'A CubeSandbox template ID or alias. Sandboxes run within the template bounds, with vCPU and memory set per pool.',
+    descriptionHref: 'https://cubesandbox.com/guide/templates',
+  },
+  scope: {
+    key: 'api_base_url',
+    label: 'Cube API URL',
+    placeholder: 'http://127.0.0.1:3000',
+    required: true,
+    description:
+      'The Cube API Server endpoint of your self-hosted CubeSandbox deployment. Reachability is governed by the deployment endpoint allowlist.',
+  },
+  credential: {
+    label: 'CubeSandbox API key',
+    placeholder: 'Search secrets for your CubeSandbox API key…',
+    emptyDescription: 'No secrets yet — use New secret to store your CubeSandbox API key.',
+    defaultSecretName: 'cubesandbox-api-key',
+    secretValuePlaceholder: 'CUBE_API_KEY value',
+  },
+  resources: {
+    cpu: 'configured',
+    memoryMb: 'configured',
+    defaultCpu: '2',
+    defaultMemoryGb: '4',
+  },
+}
+
 const docker: MachinePoolProviderDefinition = {
   label: 'Docker',
   resource: {
@@ -350,6 +383,7 @@ const docker: MachinePoolProviderDefinition = {
 export const machinePoolProviderDefinitions = {
   unikraft,
   blaxel,
+  cubesandbox,
   daytona,
   docker,
   modal,

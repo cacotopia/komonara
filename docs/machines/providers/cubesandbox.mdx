@@ -1,0 +1,91 @@
+---
+title: CubeSandbox
+description: Self-hosted Firecracker microVM sandboxes with an E2B-compatible API, running on your own bare metal or Kubernetes cluster
+icon: "/logo/providers/cubesandbox.svg"
+---
+
+[CubeSandbox](https://cubesandbox.com) is an open-source, self-hosted sandbox platform from Tencent. Each agent runs in a hardware-isolated RustVMM/KVM microVM that forks from a snapshot in milliseconds. Its control plane and in-VM data plane are wire-compatible with the E2B API, while the whole deployment stays inside your own infrastructure: there is no hosted SaaS to sign up for.
+
+## Why CubeSandbox
+
+- **MicroVM isolation you run yourself.** Every sandbox is a KVM-based microVM with its own kernel, not a shared container. You deploy CubeSandbox on bare metal, nested-virtualization cloud hosts, or your own Kubernetes cluster, and your data never leaves it.
+- **Millisecond cold starts.** Sandboxes fork from a template snapshot with copy-on-write memory, so new machines are ready in tens of milliseconds without booting a kernel.
+- **E2B-compatible wire protocol.** CubeSandbox implements the E2B sandbox and envd APIs, including metadata ownership tags and per-sandbox network rules. Omnara drives it the same way it drives E2B, but points at your endpoint instead of a SaaS domain.
+- **Templates built from OCI images.** Build a template from any Docker image, including your tools and dependencies, and create sandboxes from it with per-pool CPU and memory sizing.
+
+## Prerequisites
+
+CubeSandbox is self-hosted, so deploy it before creating a pool. Follow the official [quickstart](https://cubesandbox.com/guide/quickstart), choosing one of:
+
+- **Bare metal or a VM** with `/dev/kvm` (nested virtualization is fine), using the [one-click installer](https://cubesandbox.com/guide/bare-metal-deploy). The data directory must be on XFS so snapshot reflinks work.
+- **A Kubernetes cluster** via the [Helm chart](https://cubesandbox.com/guide/multi-node-deploy), labeling and tainting the compute nodes that provide KVM.
+
+Two deployment details matter for Omnara:
+
+- **CubeProxy must advertise a sandbox domain.** Each sandbox's envd data plane is reached at `49983-<sandbox-id>.<domain>`. Omnara rejects a sandbox that reports no access domain, so configure the CubeProxy sandbox-domain (and TLS in production) before provisioning.
+- **Network egress.** Sandboxes must reach your Omnara API over outbound HTTPS and WebSocket. If `OMNARA_PUBLIC_API_URL` is private, allow it in the deployment's egress policy. See the [custom image requirements](/machines/providers/overview#custom-image-requirements).
+
+## Set up a CubeSandbox pool
+
+<Steps>
+  <Step title="Store the API key as a secret">
+    If your deployment enables `CUBE_API_KEY` authentication (see [authentication](https://cubesandbox.com/guide/authentication)), store that key as an org-owned [secret](/organization/secrets) in Omnara. CubeSandbox also accepts the key as an `X-Api-Key` header, which is what the pool sends.
+
+    If your deployment leaves authentication disabled, Omnara still requires a credential secret on every pool — store a placeholder value such as `unused`. The header is sent but ignored by an unauthenticated CubeAPI.
+  </Step>
+  <Step title="Build a template">
+    A template is the blueprint each machine starts from. Create one from an OCI image that meets the [custom image requirements](/machines/providers/overview#custom-image-requirements), for example with the Cube CLI:
+
+    ```bash
+    cubemastercli tpl create-from-image --image registry.example.com/omnara-agent:latest
+    ```
+
+    Note the resulting template ID or alias (lowercase letters, numbers, hyphens, and underscores, such as `tpl-omnara`). Omnara checks that the template exists and reports `READY` before provisioning. See CubeSandbox's [template guide](https://cubesandbox.com/guide/templates) and [image tutorial](https://cubesandbox.com/guide/tutorials/template-from-image).
+  </Step>
+  <Step title="Allow the worker to reach the endpoint">
+    The Cube API Server commonly listens on a private address, such as `http://127.0.0.1:3000`. Add its address and port to `OMNARA_PRIVATE_ENDPOINT_CIDRS` on the API, worker, and maintenance services, for example `10.0.5.21:3000` or `127.0.0.1:3000`. Without this, the SSRF allowlist blocks pool requests.
+  </Step>
+  <Step title="Create the pool">
+    On the **Machines** page, click **New pool** and choose **CubeSandbox**. Enter the credential secret, the Cube API URL, the template, per-machine CPU and memory, and the capacity limits. Sizing is set on the pool rather than read from the template, so the defaults and maximums are always required and must stay within the template's bounds.
+
+    To use the API instead, call [Create a pool](/machines/pools#create-a-pool) with the fields under [API fields](#api-fields).
+  </Step>
+</Steps>
+
+## API fields
+
+When you create a pool through the API, send these fields in the [Create a pool](/machines/pools#create-a-pool) request. `provider_config` applies to the whole pool, and `default_machine_provider_options` sets the options for each new machine, which project grants and agent configs can override. For example:
+
+```jsonc
+{
+  "name": "cube-pool",
+  "provider": "cubesandbox",
+  "provider_auth_secret_id": "sec_hcyd5n6a2bfgik7mv4qtrwz3je",
+  "provider_config": {
+    "api_base_url": "http://10.0.5.21:3000",
+    "envd_scheme": "http", // optional; "https" (default) or "http" for plaintext local deployments
+    "allowed_templates": ["tpl-omnara", "tpl-debian"] // optional; ["*"] allows any template
+  },
+  "default_machine_provider_options": {
+    "template": "tpl-omnara"
+  },
+  "default_machine_cpu": 2,
+  "default_machine_memory_mb": 4096,
+  "max_machine_cpu": 4,
+  "max_machine_memory_mb": 8192,
+  "max_total_cpu": 20,
+  "max_total_memory_mb": 40960,
+  "max_total_machines": 10
+}
+```
+
+- `api_base_url` (required) is the absolute URL of the Cube API Server, such as `http://127.0.0.1:3000` or `https://cube-api.example.com`. It must not contain credentials, a query, or a fragment. Private and loopback addresses are allowed once listed in `OMNARA_PRIVATE_ENDPOINT_CIDRS`.
+- `envd_scheme` (optional) selects how Omnara reaches the envd data plane through CubeProxy. Use `http` for plaintext local deployments; omit it for HTTPS, the default.
+- `template` (required) is a CubeSandbox template ID or alias of lowercase letters, numbers, hyphens, or underscores. CPU is sent to CubeSandbox in millicores and memory in MiB, converted from the pool's values.
+- Optional: `startup_script` in `default_machine_provider_options` runs on each new machine before the daemon starts, and `allowed_templates` in `provider_config` is an [allowlist](/machines/providers/overview#allowlists).
+
+## How machines are managed
+
+Omnara tags every sandbox it creates with ownership metadata (`omnara-installation` and `omnara-machine`), so a retried provisioning call finds the existing sandbox instead of creating a duplicate. The machine token is injected through CubeSandbox's E2B-compatible network rules as an HTTPS request header for the Omnara API, and never written into the sandbox environment. After the sandbox is running, Omnara starts its managed daemon over the envd process API; if the deployment does not expose the process-list RPC, a lock guard inside the launcher keeps a retried start from spawning a second daemon.
+
+Runtime protection is supported: Omnara observes each sandbox's `running`, `paused`, and `pausing` states and can delete a sandbox whose daemon has gone inactive. Pool machines do not support `sleep_after_ms` yet, even though CubeSandbox itself has pause and resume APIs.
