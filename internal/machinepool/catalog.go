@@ -10,6 +10,7 @@ import (
 	"github.com/omnara-ai/omnara/internal/machinepool/providers/blaxel"
 	"github.com/omnara-ai/omnara/internal/machinepool/providers/boxd"
 	"github.com/omnara-ai/omnara/internal/machinepool/providers/createos"
+	"github.com/omnara-ai/omnara/internal/machinepool/providers/cubesandbox"
 	"github.com/omnara-ai/omnara/internal/machinepool/providers/daytona"
 	"github.com/omnara-ai/omnara/internal/machinepool/providers/docker"
 	"github.com/omnara-ai/omnara/internal/machinepool/providers/e2b"
@@ -31,20 +32,21 @@ type Catalog struct {
 func DefaultCatalog() Catalog {
 	return Catalog{
 		definitions: map[string]providers.Definition{
-			providers.Agent37:    agent37.Definition{},
-			providers.Arker:      arker.Definition{},
-			providers.Blaxel:     blaxel.Definition{},
-			providers.Boxd:       boxd.Definition{},
-			providers.CreateOS:   createos.Definition{},
-			providers.Daytona:    daytona.Definition{},
-			providers.Docker:     docker.Definition{},
-			providers.E2B:        e2b.Definition{},
-			providers.Freestyle:  freestyle.Definition{},
-			providers.Modal:      modal.Definition{},
-			providers.Novita:     novita.Definition{},
-			providers.Superserve: superserve.Definition{},
-			providers.Tenki:      tenki.Definition{},
-			providers.Unikraft:   unikraft.Definition{},
+			providers.Agent37:     agent37.Definition{},
+			providers.Arker:       arker.Definition{},
+			providers.Blaxel:      blaxel.Definition{},
+			providers.Boxd:        boxd.Definition{},
+			providers.CreateOS:    createos.Definition{},
+			providers.CubeSandbox: cubesandbox.Definition{},
+			providers.Daytona:     daytona.Definition{},
+			providers.Docker:      docker.Definition{},
+			providers.E2B:         e2b.Definition{},
+			providers.Freestyle:   freestyle.Definition{},
+			providers.Modal:       modal.Definition{},
+			providers.Novita:      novita.Definition{},
+			providers.Superserve:  superserve.Definition{},
+			providers.Tenki:       tenki.Definition{},
+			providers.Unikraft:    unikraft.Definition{},
 		},
 	}
 }

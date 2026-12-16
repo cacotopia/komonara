@@ -17,20 +17,21 @@ import (
 )
 
 const (
-	Agent37    = "agent37"
-	Arker      = "arker"
-	Blaxel     = "blaxel"
-	Boxd       = "boxd"
-	CreateOS   = "createos"
-	Daytona    = "daytona"
-	Docker     = "docker"
-	E2B        = "e2b"
-	Freestyle  = "freestyle"
-	Modal      = "modal"
-	Novita     = "novita"
-	Superserve = "superserve"
-	Tenki      = "tenki"
-	Unikraft   = "unikraft"
+	Agent37     = "agent37"
+	Arker       = "arker"
+	Blaxel      = "blaxel"
+	Boxd        = "boxd"
+	CreateOS    = "createos"
+	CubeSandbox = "cubesandbox"
+	Daytona     = "daytona"
+	Docker      = "docker"
+	E2B         = "e2b"
+	Freestyle   = "freestyle"
+	Modal       = "modal"
+	Novita      = "novita"
+	Superserve  = "superserve"
+	Tenki       = "tenki"
+	Unikraft    = "unikraft"
 )
 
 type RuntimeConfig struct {
@@ -63,6 +64,17 @@ type MachineWaker interface {
 	// WakeMachine must be idempotent because a call may be retried after an
 	// ambiguous transport failure.
 	WakeMachine(context.Context, WakeMachineInput) error
+}
+
+type SleepMachineInput struct {
+	ProviderResourceID string
+}
+
+// MachineSleeper is implemented by providers whose sandbox platform needs an
+// explicit API call to release compute when the managed daemon sleeps. The
+// call must be idempotent: an already sleeping or paused resource is success.
+type MachineSleeper interface {
+	SleepMachine(context.Context, SleepMachineInput) error
 }
 
 type MachineDeleter interface {

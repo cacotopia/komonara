@@ -2855,6 +2855,7 @@ export const zCreateMachinePoolRequest = zCreateMachinePoolRequestBase.and(z.uni
         provider: z.enum([
             'agent37',
             'arker',
+            'cubesandbox',
             'docker',
             'freestyle',
             'modal',

@@ -416,6 +416,31 @@ func (m Manager) WakeMachine(ctx context.Context, orgID, machineID uuid.UUID) (b
 	return false, err
 }
 
+func (m Manager) SleepMachine(ctx context.Context, orgID, machineID uuid.UUID) error {
+	machine, err := m.Execution.GetMachine(ctx, orgID, machineID)
+	if err != nil {
+		return err
+	}
+	if machine.MachinePoolID == uuid.Nil || machine.ProviderResourceID == "" {
+		return nil
+	}
+	machineProvisioning, err := executionstore.MachineProvisioningFromRecord(machine)
+	if err != nil {
+		return err
+	}
+	provider, _, _, err := m.providerForMachine(ctx, machine, machineProvisioning, false)
+	if err != nil {
+		return err
+	}
+	sleeper, ok := provider.(providers.MachineSleeper)
+	if !ok {
+		return nil
+	}
+	return sleeper.SleepMachine(ctx, providers.SleepMachineInput{
+		ProviderResourceID: machine.ProviderResourceID,
+	})
+}
+
 func (m Manager) ReconcileProvisioning(ctx context.Context, limit int32) (int, error) {
 	machines, err := m.Execution.ListPoolMachinesForProvisioning(ctx, limit)
 	if err != nil {

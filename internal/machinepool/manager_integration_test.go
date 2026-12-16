@@ -900,6 +900,58 @@ WHERE org_id = $1 AND id = $2
 	}
 }
 
+func TestManagerSleepMachineCallsProviderSleeper(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	pool := openManagerIntegrationDB(t, ctx)
+	store := storage.NewStore(pool, storage.WithSecretKeyWrapper(managerIntegrationKeyWrapper(t)),
+		storage.WithMachinePoolProviders(machinePoolProviderTestResolvers{}))
+	now := time.Date(2026, 6, 2, 11, 0, 0, 0, time.UTC)
+	orgID := seedManagerOrg(t, ctx, pool, "provider-sleep", now)
+	providerAuthSecretID := createProviderAuthSecretForManagerTest(t, ctx, pool, store, orgID,
+		"provider-sleep-auth", "pool-token")
+	machinePool, err := store.Execution().CreateMachinePool(
+		ctx,
+		machinePoolInputWithDefaultMachineForManagerTest(
+			t,
+			executionstore.CreateMachinePoolInput{
+				OrgID:                orgID,
+				Name:                 "Provider Sleep Pool",
+				Provider:             "capture",
+				ProviderConfig:       json.RawMessage(`{}`),
+				ProviderAuthSecretID: providerAuthSecretID,
+				MaxTotalMachines:     1,
+				MaxTotalCPU:          new(1),
+				MaxTotalMemoryMB:     new(1024),
+				MaxMachineCPU:        new(1),
+				MaxMachineMemoryMB:   new(1024),
+			},
+			1,
+			1024,
+			nil,
+			nil,
+			map[string]any{},
+		),
+	)
+	require.NoError(t, err, "create machine pool")
+	machineID := insertPoolMachineForManagerTest(t, ctx, pool, machinePool, "active", "resource-1", now)
+	provider := &captureProvider{}
+	manager := Manager{
+		Execution:    store.Execution(),
+		Identity:     store.Identity(),
+		Catalog:      testProviderCatalog(&testProviderDefinition{provider: provider}),
+		PublicAPIURL: "https://api.omnara.test/v1",
+	}
+
+	require.NoError(t, manager.SleepMachine(ctx, orgID, machineID))
+	require.Equal(t, []providers.SleepMachineInput{{ProviderResourceID: "resource-1"}}, provider.sleepInputs)
+
+	sleepErr := errors.New("provider sleep failed")
+	provider.sleepErr = sleepErr
+	require.ErrorIs(t, manager.SleepMachine(ctx, orgID, machineID), sleepErr)
+	require.Len(t, provider.sleepInputs, 2, "failed sleep inputs")
+}
+
 func TestManagerDeletesMachineWithoutProviderProvisionAttempt(t *testing.T) {
 	ctx := context.Background()
 	pool := openManagerIntegrationDB(t, ctx)
@@ -1775,6 +1827,8 @@ type captureProvider struct {
 	wakeInputs            []providers.WakeMachineInput
 	wakeErrors            []error
 	beforeWake            func(context.Context) error
+	sleepInputs           []providers.SleepMachineInput
+	sleepErr              error
 }
 
 func (*captureProvider) ProvisioningTimeout() time.Duration {
@@ -1834,6 +1888,14 @@ func (p *captureProvider) WakeMachine(
 		return p.wakeErrors[attempt]
 	}
 	return nil
+}
+
+func (p *captureProvider) SleepMachine(
+	_ context.Context,
+	input providers.SleepMachineInput,
+) error {
+	p.sleepInputs = append(p.sleepInputs, input)
+	return p.sleepErr
 }
 
 func (p *captureProvider) InspectMachine(

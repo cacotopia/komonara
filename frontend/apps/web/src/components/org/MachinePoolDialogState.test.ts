@@ -840,6 +840,7 @@ it('lists providers alphabetically', () => {
     'Blaxel',
     'boxd',
     'CreateOS',
+    'CubeSandbox',
     'Daytona',
     'Docker',
     'E2B',

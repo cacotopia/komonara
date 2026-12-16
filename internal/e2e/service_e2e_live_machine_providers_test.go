@@ -117,6 +117,23 @@ func liveMachineProviders() []liveMachineProvider {
 					"startup_ca=/user/ca.pem startup_http=200 startup_https=200",
 			},
 		},
+		{
+			name:         "cubesandbox",
+			env:          []string{"CUBESANDBOX_API_URL", "CUBESANDBOX_API_KEY", "OMNARA_CUBESANDBOX_TEST_TEMPLATE"},
+			prepareStack: allowLiveCubeSandboxHost,
+			pool: func(keys []string) (string, map[string]any) {
+				return keys[1], map[string]any{
+					"provider_config":                  map[string]any{"api_base_url": keys[0]},
+					"default_machine_provider_options": map[string]any{"template": keys[2]},
+					"default_machine_cpu":              2,
+					"default_machine_memory_mb":        2048,
+					"max_machine_cpu":                  2,
+					"max_machine_memory_mb":            2048,
+					"max_total_cpu":                    2,
+					"max_total_memory_mb":              2048,
+				}
+			},
+		},
 		{name: "daytona", env: []string{"DAYTONA_API_KEY"}, pool: func(keys []string) (string, map[string]any) {
 			return keys[0], map[string]any{
 				"default_machine_provider_options": map[string]any{"snapshot": "daytona-small", "target": "us"},
@@ -246,6 +263,31 @@ func allowLiveDockerHost(t *testing.T, keys []string) error {
 	}
 	t.Setenv("OMNARA_PRIVATE_ENDPOINT_CIDRS", strings.Join(cidrs, ","))
 	t.Setenv("OMNARA_DOCKER_POOLS_ENABLED", "1")
+	return nil
+}
+
+func allowLiveCubeSandboxHost(t *testing.T, keys []string) error {
+	apiBaseURL, err := url.Parse(keys[0])
+	if err != nil {
+		return err
+	}
+	port := apiBaseURL.Port()
+	if port == "" {
+		if apiBaseURL.Scheme == "http" {
+			port = "80"
+		} else {
+			port = "443"
+		}
+	}
+	addresses, err := net.DefaultResolver.LookupHost(t.Context(), apiBaseURL.Hostname())
+	if err != nil {
+		return err
+	}
+	cidrs := []string{os.Getenv("OMNARA_PRIVATE_ENDPOINT_CIDRS")}
+	for _, address := range addresses {
+		cidrs = append(cidrs, net.JoinHostPort(address, port))
+	}
+	t.Setenv("OMNARA_PRIVATE_ENDPOINT_CIDRS", strings.Join(cidrs, ","))
 	return nil
 }
 

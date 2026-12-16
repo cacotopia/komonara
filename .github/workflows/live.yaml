@@ -95,6 +95,9 @@ jobs:
           CREATEOS_API_KEY: ${{ secrets.CREATEOS_API_KEY }}
           FREESTYLE_API_KEY: ${{ secrets.FREESTYLE_API_KEY }}
           TENKI_API_KEY: ${{ secrets.TENKI_API_KEY }}
+          CUBESANDBOX_API_KEY: ${{ secrets.CUBESANDBOX_API_KEY }}
+          CUBESANDBOX_API_URL: ${{ secrets.CUBESANDBOX_API_URL }}
+          OMNARA_CUBESANDBOX_TEST_TEMPLATE: ${{ secrets.OMNARA_CUBESANDBOX_TEST_TEMPLATE }}
         run: |
           configured=false
           if [ -z "$OPENAI_API_KEY" ]; then
@@ -123,7 +126,7 @@ jobs:
              [ -n "$ARKER_API_KEY" ] || [ -n "$E2B_API_KEY" ] || [ -n "$SUPERSERVE_API_KEY" ] || \
              [ -n "$NOVITA_API_KEY" ] || { [ -n "$MODAL_TOKEN_ID" ] && [ -n "$MODAL_TOKEN_SECRET" ]; } || \
              [ -n "$AGENT37_API_KEY" ] || [ -n "$CREATEOS_API_KEY" ] || [ -n "$FREESTYLE_API_KEY" ] || \
-             [ -n "$TENKI_API_KEY" ]; then
+             [ -n "$TENKI_API_KEY" ] || [ -n "$CUBESANDBOX_API_KEY" ]; then
             echo "sandboxes=true" >> "$GITHUB_OUTPUT"
             configured=true
           else
@@ -133,7 +136,7 @@ jobs:
           if [ -n "$ARKER_API_KEY" ] || { [ -n "$BL_API_KEY" ] && [ -n "$BL_WORKSPACE" ]; } || \
              [ -n "$DAYTONA_API_KEY" ] || [ -n "$E2B_API_KEY" ] || \
              { [ -n "$MODAL_TOKEN_ID" ] && [ -n "$MODAL_TOKEN_SECRET" ]; } || [ -n "$NOVITA_API_KEY" ] || \
-             [ -n "$SUPERSERVE_API_KEY" ]; then
+             [ -n "$SUPERSERVE_API_KEY" ] || [ -n "$CUBESANDBOX_API_KEY" ]; then
             echo "machines=true" >> "$GITHUB_OUTPUT"
             configured=true
           else
@@ -217,6 +220,9 @@ jobs:
           CREATEOS_API_KEY: ${{ secrets.CREATEOS_API_KEY }}
           FREESTYLE_API_KEY: ${{ secrets.FREESTYLE_API_KEY }}
           TENKI_API_KEY: ${{ secrets.TENKI_API_KEY }}
+          CUBESANDBOX_API_KEY: ${{ secrets.CUBESANDBOX_API_KEY }}
+          CUBESANDBOX_API_URL: ${{ secrets.CUBESANDBOX_API_URL }}
+          OMNARA_CUBESANDBOX_TEST_TEMPLATE: ${{ secrets.OMNARA_CUBESANDBOX_TEST_TEMPLATE }}
 
       - name: Install cloudflared
         if: ${{ !cancelled() && steps.testdb.outcome == 'success' && steps.secrets.outputs.machines == 'true' }}
@@ -238,6 +244,9 @@ jobs:
           MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
           NOVITA_API_KEY: ${{ secrets.NOVITA_API_KEY }}
           SUPERSERVE_API_KEY: ${{ secrets.SUPERSERVE_API_KEY }}
+          CUBESANDBOX_API_KEY: ${{ secrets.CUBESANDBOX_API_KEY }}
+          CUBESANDBOX_API_URL: ${{ secrets.CUBESANDBOX_API_URL }}
+          OMNARA_CUBESANDBOX_TEST_TEMPLATE: ${{ secrets.OMNARA_CUBESANDBOX_TEST_TEMPLATE }}
 
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: github.ref == 'refs/heads/main' && steps.secrets.outputs.configured == 'true' && steps.go-build-cache.outputs.cache-hit != 'true'

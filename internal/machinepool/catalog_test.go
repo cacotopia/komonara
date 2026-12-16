@@ -12,6 +12,7 @@ import (
 	"github.com/omnara-ai/omnara/internal/machinepool/providers/blaxel"
 	"github.com/omnara-ai/omnara/internal/machinepool/providers/boxd"
 	"github.com/omnara-ai/omnara/internal/machinepool/providers/createos"
+	"github.com/omnara-ai/omnara/internal/machinepool/providers/cubesandbox"
 	"github.com/omnara-ai/omnara/internal/machinepool/providers/daytona"
 	"github.com/omnara-ai/omnara/internal/machinepool/providers/docker"
 	"github.com/omnara-ai/omnara/internal/machinepool/providers/e2b"
@@ -27,7 +28,7 @@ import (
 
 func TestDefaultCatalogProviders(t *testing.T) {
 	catalog := DefaultCatalog()
-	require.Equal(t, 14, len(catalog.definitions), "default catalog providers")
+	require.Equal(t, 15, len(catalog.definitions), "default catalog providers")
 	for _, test := range []struct {
 		name       string
 		definition any
@@ -37,6 +38,7 @@ func TestDefaultCatalogProviders(t *testing.T) {
 		{name: "blaxel", definition: blaxel.Definition{}},
 		{name: "boxd", definition: boxd.Definition{}},
 		{name: "createos", definition: createos.Definition{}},
+		{name: "cubesandbox", definition: cubesandbox.Definition{}},
 		{name: "daytona", definition: daytona.Definition{}},
 		{name: "docker", definition: docker.Definition{}},
 		{name: "e2b", definition: e2b.Definition{}},
