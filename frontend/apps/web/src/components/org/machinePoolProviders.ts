@@ -354,6 +354,39 @@ const cubesandbox: MachinePoolProviderDefinition = {
   },
 }
 
+const opensandbox: MachinePoolProviderDefinition = {
+  label: 'OpenSandbox',
+  resource: {
+    key: 'image',
+    label: 'Image',
+    placeholder: 'omnara/agent:latest',
+    description:
+      'A container image that meets the custom image requirements. Fast Sandbox template and snapshot pools are configurable through the API.',
+    descriptionHref: 'https://open-sandbox.ai',
+  },
+  scope: {
+    key: 'api_base_url',
+    label: 'OpenSandbox API URL',
+    placeholder: 'http://127.0.0.1:8080',
+    required: true,
+    description:
+      'The OpenSandbox lifecycle API base URL of your self-hosted deployment. Reachability is governed by the deployment endpoint allowlist.',
+  },
+  credential: {
+    label: 'OpenSandbox API key',
+    placeholder: 'Search secrets for your OpenSandbox API key…',
+    emptyDescription: 'No secrets yet — use New secret to store your OpenSandbox API key.',
+    defaultSecretName: 'opensandbox-api-key',
+    secretValuePlaceholder: 'OPEN-SANDBOX-API-KEY value',
+  },
+  resources: {
+    cpu: 'configured',
+    memoryMb: 'configured',
+    defaultCpu: '2',
+    defaultMemoryGb: '4',
+  },
+}
+
 const docker: MachinePoolProviderDefinition = {
   label: 'Docker',
   resource: {
@@ -394,6 +427,7 @@ export const machinePoolProviderDefinitions = {
   createos,
   e2b,
   novita,
+  opensandbox,
   superserve,
   agent37,
 } satisfies Record<MachinePoolProvider, MachinePoolProviderDefinition>

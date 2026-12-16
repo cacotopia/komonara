@@ -29,6 +29,7 @@ const (
 	Freestyle   = "freestyle"
 	Modal       = "modal"
 	Novita      = "novita"
+	OpenSandbox = "opensandbox"
 	Superserve  = "superserve"
 	Tenki       = "tenki"
 	Unikraft    = "unikraft"

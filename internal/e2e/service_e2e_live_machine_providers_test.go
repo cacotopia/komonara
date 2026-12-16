@@ -192,6 +192,25 @@ func liveMachineProviders() []liveMachineProvider {
 				"max_total_memory_mb":              8192,
 			}
 		}},
+		{
+			name: "opensandbox",
+			env: []string{
+				"OPENSANDBOX_API_URL", "OPENSANDBOX_API_KEY", "OMNARA_OPENSANDBOX_TEST_IMAGE",
+			},
+			prepareStack: allowLiveOpenSandboxHost,
+			pool: func(keys []string) (string, map[string]any) {
+				return keys[1], map[string]any{
+					"provider_config":                  map[string]any{"api_base_url": keys[0]},
+					"default_machine_provider_options": map[string]any{"image": keys[2]},
+					"default_machine_cpu":              2,
+					"default_machine_memory_mb":        2048,
+					"max_machine_cpu":                  2,
+					"max_machine_memory_mb":            2048,
+					"max_total_cpu":                    2,
+					"max_total_memory_mb":              2048,
+				}
+			},
+		},
 		{name: "superserve", env: []string{"SUPERSERVE_API_KEY"}, pool: func(keys []string) (string, map[string]any) {
 			return keys[0], map[string]any{
 				"default_machine_provider_options": map[string]any{"template": "superserve/base"},
@@ -263,6 +282,31 @@ func allowLiveDockerHost(t *testing.T, keys []string) error {
 	}
 	t.Setenv("OMNARA_PRIVATE_ENDPOINT_CIDRS", strings.Join(cidrs, ","))
 	t.Setenv("OMNARA_DOCKER_POOLS_ENABLED", "1")
+	return nil
+}
+
+func allowLiveOpenSandboxHost(t *testing.T, keys []string) error {
+	apiBaseURL, err := url.Parse(keys[0])
+	if err != nil {
+		return err
+	}
+	port := apiBaseURL.Port()
+	if port == "" {
+		if apiBaseURL.Scheme == "http" {
+			port = "80"
+		} else {
+			port = "443"
+		}
+	}
+	addresses, err := net.DefaultResolver.LookupHost(t.Context(), apiBaseURL.Hostname())
+	if err != nil {
+		return err
+	}
+	cidrs := []string{os.Getenv("OMNARA_PRIVATE_ENDPOINT_CIDRS")}
+	for _, address := range addresses {
+		cidrs = append(cidrs, net.JoinHostPort(address, port))
+	}
+	t.Setenv("OMNARA_PRIVATE_ENDPOINT_CIDRS", strings.Join(cidrs, ","))
 	return nil
 }
 

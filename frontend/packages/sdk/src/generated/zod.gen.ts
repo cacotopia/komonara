@@ -2859,6 +2859,7 @@ export const zCreateMachinePoolRequest = zCreateMachinePoolRequestBase.and(z.uni
             'docker',
             'freestyle',
             'modal',
+            'opensandbox',
             'tenki',
             'unikraft'
         ]),
